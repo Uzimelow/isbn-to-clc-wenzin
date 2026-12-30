@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+.venv/
+venv/
+clc_query_results.jsonl
+*.xlsx
+data/
