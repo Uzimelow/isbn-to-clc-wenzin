@@ -73,12 +73,16 @@ def search_isbn(session, isbn_hyphen):
     return (title.group(1).strip() if title else "", docid.group(1), datasource.group(1))
 
 
-def get_clc(session, docid, datasource, query):
-    """返回中图分类号（字符串）或空字符串。"""
+def get_detail(session, docid, datasource, query):
+    """返回 (中图分类号, 主题词)。"""
     url = f"{BASE}/search/showDocDetails?docId={docid}&dataSource={datasource}&query={query}"
     r = session.get(url, timeout=30)
-    m = re.search(r'中图分类.*?([A-Z][A-Z0-9.]{2,})', r.text, re.S)
-    return m.group(1) if m else ""
+    t = r.text
+    clc_m = re.search(r'中图分类.*?([A-Z][A-Z0-9.]{2,})', t, re.S)
+    clc = clc_m.group(1) if clc_m else ""
+    subj_m = re.search(r'关键词\s*：\s*</span>\s*<span[^>]*class="book_type">\s*(.*?)\s*</span>', t, re.S)
+    subj = subj_m.group(1).strip() if subj_m else ""
+    return clc, subj
 
 
 def query_isbn(session, isbn):
@@ -96,10 +100,10 @@ def query_isbn(session, isbn):
     title, docid, datasource = res
     pause()
     try:
-        clc = get_clc(session, docid, datasource, isbn_hyphen)
+        clc, subj = get_detail(session, docid, datasource, isbn_hyphen)
     except Exception:
-        clc = ""
-    return {"status": "ok", "title": title, "clc": clc, "error": ""}
+        clc, subj = "", ""
+    return {"status": "ok", "title": title, "clc": clc, "subject": subj, "error": ""}
 
 
 def load_done():
@@ -137,12 +141,16 @@ def main():
     # 确认/新增结果列
     clc_col = m.get("中图分类号")
     opac_col = m.get("OPAC书名")
+    subj_col = m.get("主题词")
     if clc_col is None:
         clc_col = ws.max_column + 1
         ws.cell(1, clc_col).value = "中图分类号"
     if opac_col is None:
         opac_col = ws.max_column + 1
         ws.cell(1, opac_col).value = "OPAC书名"
+    if subj_col is None:
+        subj_col = ws.max_column + 1
+        ws.cell(1, subj_col).value = "主题词"
 
     rows = []
     for r in ws.iter_rows(min_row=2, values_only=False):
@@ -173,6 +181,7 @@ def main():
             f.write(json.dumps(result, ensure_ascii=False) + "\n")
         ws.cell(row_idx, clc_col).value = result["clc"] or None
         ws.cell(row_idx, opac_col).value = result["title"] or None
+        ws.cell(row_idx, subj_col).value = result.get("subject") or None
         if i % 20 == 0:
             wb.save(args.excel)
             log(f"  进度 {i}/{len(todo)} | 成功 {ok} 未收录 {not_found} 失败 {err}")
